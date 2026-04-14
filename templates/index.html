@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>旋翼无人机性能计算器</title>
+
+  <!-- 字体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- 样式 -->
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+
+<!-- 加载遮罩 -->
+<div class="loading-overlay" id="loading-overlay">
+  <div class="spinner"></div>
+</div>
+
+<!-- 顶部导航 -->
+<nav class="navbar">
+  <div class="navbar-brand">
+    <div class="brand-icon">🚁</div>
+    旋翼无人机性能计算器
+  </div>
+  <div class="navbar-meta">
+    <span class="badge">叶素动量理论 BEMT</span>
+    <span>悬停状态分析</span>
+  </div>
+</nav>
+
+<!-- 主布局 -->
+<div class="main-layout">
+
+  <!-- ======== 左侧边栏：输入参数 ======== -->
+  <aside class="sidebar">
+
+    <!-- 几何参数 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-icon">📐</span>
+        <h3>旋翼几何参数</h3>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>旋翼半径 <span class="unit">m</span></label>
+          <input type="number" id="radius" value="0.15" min="0.01" max="5" step="0.01" />
+        </div>
+        <div class="form-group">
+          <label>桨叶弦长 <span class="unit">m</span></label>
+          <input type="number" id="chord" value="0.022" min="0.001" max="1" step="0.001" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>桨叶数量 <span class="unit">片</span></label>
+          <input type="number" id="blades" value="4" min="1" max="12" step="1" />
+        </div>
+        <div class="form-group">
+          <label>转速 <span class="unit">RPM</span></label>
+          <input type="number" id="rpm" value="8000" min="100" max="50000" step="100" />
+        </div>
+      </div>
+    </div>
+
+    <!-- 气动参数 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-icon">🌊</span>
+        <h3>气动参数</h3>
+      </div>
+
+      <div class="form-group">
+        <label>升力线斜率 a <span class="unit">/rad</span></label>
+        <input type="number" id="lift_slope" value="5.73" min="1" max="10" step="0.01" />
+      </div>
+      <div class="form-group">
+        <label>翼型零升阻力系数 Cd₀ <span class="unit">—</span></label>
+        <input type="number" id="drag_coef" value="0.015" min="0.001" max="0.2" step="0.001" />
+      </div>
+      <div class="form-group">
+        <label>空气密度 ρ <span class="unit">kg/m³</span></label>
+        <input type="number" id="density" value="1.225" min="0.5" max="2" step="0.001" />
+      </div>
+    </div>
+
+    <!-- 操作量 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-icon">🎯</span>
+        <h3>集体桨距角</h3>
+      </div>
+
+      <div class="slider-group">
+        <label>
+          θ（当前工作点）
+          <span class="slider-value" id="theta-val">10°</span>
+        </label>
+        <input type="range" id="theta" min="0" max="25" step="0.5" value="10" />
+        <div style="display:flex; justify-content:space-between; font-size:0.72rem; color:var(--text-muted); margin-top:4px;">
+          <span>0°</span><span>12.5°</span><span>25°</span>
+        </div>
+      </div>
+
+      <button class="btn-calc" onclick="calculate()">
+        <span>⚡</span> 开始计算
+      </button>
+    </div>
+
+    <!-- 派生参数 -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-icon">🔢</span>
+        <h3>派生参数</h3>
+      </div>
+      <div class="derived-grid">
+        <div class="derived-item">
+          <div class="d-label">旋翼实度 σ</div>
+          <div class="d-value" id="d-sigma">—</div>
+        </div>
+        <div class="derived-item">
+          <div class="d-label">桨尖速度</div>
+          <div class="d-value" id="d-tipspeed">—</div>
+        </div>
+        <div class="derived-item">
+          <div class="d-label">角速度 Ω</div>
+          <div class="d-value" id="d-omega">—</div>
+        </div>
+        <div class="derived-item">
+          <div class="d-label">桨盘面积 A</div>
+          <div class="d-value" id="d-area">—</div>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ======== 右侧主内容 ======== -->
+  <main class="content-area">
+
+    <!-- 5 个指标卡 -->
+    <div class="metrics-row">
+      <div class="metric-card blue">
+        <div class="metric-icon">🔵</div>
+        <div class="metric-label">推力系数</div>
+        <div class="metric-value" id="val-CT">—</div>
+        <div class="metric-unit">CT = T / (ρA(ΩR)²)</div>
+      </div>
+      <div class="metric-card purple">
+        <div class="metric-icon">🔄</div>
+        <div class="metric-label">扭矩系数</div>
+        <div class="metric-value" id="val-CQ">—</div>
+        <div class="metric-unit">CQ = Q / (ρA(ΩR)²R)</div>
+      </div>
+      <div class="metric-card green">
+        <div class="metric-icon">✨</div>
+        <div class="metric-label">悬停效率 FM</div>
+        <div class="metric-value" id="val-FM">—</div>
+        <div class="metric-unit">FM = CT^1.5 / (√2·CQ)</div>
+      </div>
+      <div class="metric-card gold">
+        <div class="metric-icon">⬆️</div>
+        <div class="metric-label">推力</div>
+        <div class="metric-value" id="val-thrust">—</div>
+        <div class="metric-unit">N</div>
+      </div>
+      <div class="metric-card red">
+        <div class="metric-icon">⚡</div>
+        <div class="metric-label">需用功率</div>
+        <div class="metric-value" id="val-power">—</div>
+        <div class="metric-unit">W / kW</div>
+      </div>
+    </div>
+
+    <!-- 公式 & FM 环 -->
+    <div style="display:grid; grid-template-columns:1fr auto; gap:16px; align-items:stretch;">
+
+      <div class="card formula-card">
+        <div class="card-header">
+          <span class="card-icon">📖</span>
+          <h3>核心公式（叶素动量理论 BEMT）</h3>
+        </div>
+        <div class="formula-grid">
+          <div class="formula-item">
+            <div class="f-name">叶素理论 BET</div>
+            <div class="f-eq">
+              <span class="hl-blue">CT</span> = (σa/6)·θ − (σa/4)·<span class="hl-green">λ</span><br/>
+              联立求解 → 令 x = √CT<br/>
+              x² + (σa/4)/√2·x − (σa/6)·θ = 0
+            </div>
+          </div>
+          <div class="formula-item">
+            <div class="f-name">悬停动量理论</div>
+            <div class="f-eq">
+              <span class="hl-green">λ</span> = vi / (ΩR) = √(<span class="hl-blue">CT</span> / 2)<br/>
+              vi = √( T / (2ρA) )<br/>
+              Pi = T · vi &nbsp;（理想功率）
+            </div>
+          </div>
+          <div class="formula-item">
+            <div class="f-name">推力 &amp; 功率</div>
+            <div class="f-eq">
+              T = <span class="hl-blue">CT</span> · ρ · A · (ΩR)²<br/>
+              P = <span class="hl-gold">CQ</span> · ρ · A · (ΩR)³<br/>
+              <span class="hl-gold">CQ</span> = σCd₀/8 + <span class="hl-blue">CT</span>·λ
+            </div>
+          </div>
+          <div class="formula-item">
+            <div class="f-name">悬停效率（Figure of Merit）</div>
+            <div class="f-eq">
+              FM = <span class="hl-blue">CT</span>^(3/2) / ( √2 · <span class="hl-gold">CQ</span> )<br/>
+              = Pi / P<br/>
+              理想旋翼 FM = 1
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FM 进度环 -->
+      <div class="card" style="display:flex; flex-direction:column; justify-content:center; min-width:180px;">
+        <div class="card-header">
+          <span class="card-icon">🎯</span>
+          <h3>悬停效率</h3>
+        </div>
+        <div class="fm-indicator">
+          <div class="fm-ring">
+            <svg viewBox="0 0 74 74" width="80" height="80">
+              <circle class="fm-ring-bg" cx="37" cy="37" r="32" />
+              <circle class="fm-ring-val" id="fm-ring-val" cx="37" cy="37" r="32"
+                stroke-dasharray="201" stroke-dashoffset="201" />
+            </svg>
+            <div class="fm-center">
+              <span id="fm-pct">0%</span>
+              <span id="fm-pct-sub" style="font-size:0.6rem;margin-top:1px;">FM</span>
+            </div>
+          </div>
+          <div class="fm-desc">
+            当前效率：<strong id="fm-desc-word">—</strong><br/>
+            FM = <strong id="fm-desc-val">—</strong><br/>
+            <span style="color:var(--text-muted);font-size:0.75rem;">优秀 ≥ 0.80<br/>良好 ≥ 0.65</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 4 张图表 -->
+    <div class="charts-grid">
+      <div class="card chart-card">
+        <h4>📈 推力系数 CT vs 集体桨距角 θ</h4>
+        <div class="chart-wrapper">
+          <canvas id="chart-CT"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <h4>✨ 悬停效率 FM vs 集体桨距角 θ</h4>
+        <div class="chart-wrapper">
+          <canvas id="chart-FM"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <h4>⚡ 需用功率 P vs 集体桨距角 θ</h4>
+        <div class="chart-wrapper">
+          <canvas id="chart-power"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <h4>🔄 扭矩系数 CQ vs 集体桨距角 θ</h4>
+        <div class="chart-wrapper">
+          <canvas id="chart-CQ"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- 状态栏 -->
+    <div class="status-bar">
+      <div class="status-dot ready" id="status-dot"></div>
+      <span id="status-text">就绪 — 调整参数后点击「开始计算」或修改桨距角滑块</span>
+    </div>
+
+  </main>
+</div>
+
+<script src="/static/js/main.js"></script>
+</body>
+</html>
